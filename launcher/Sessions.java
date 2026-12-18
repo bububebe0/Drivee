@@ -84,6 +84,12 @@ final class Sessions {
  }
  boolean hasTarget(){return selected!=null;}
  boolean playing(){return selectedState!=null&&selectedState.getState()==PlaybackState.STATE_PLAYING&&!(selectedBt&&streamPaused);}
+ boolean wireless(){return selected!=null&&selectedBt;}
+ void rescan(){if(visible&&subscribed)reload();}
+ String commandInfo(){
+  if(selected==null)return subscribed?"Нет доступного медиасеанса":"Нет доступа к медиасеансам";
+  return packageId()+" · "+(playing()?"играет":"пауза")+" · 0x"+Long.toHexString(selectedState.getActions());
+ }
  boolean disconnected(){return blocked;}
  String packageId(){return selected==null?"":selected.getPackageName();}
  void stream(boolean active){
@@ -149,14 +155,18 @@ final class Sessions {
    PlaybackState state=c.getPlaybackState();
    if(state==null)return false;
    boolean next=code==KeyEvent.KEYCODE_MEDIA_NEXT,prev=code==KeyEvent.KEYCODE_MEDIA_PREVIOUS;
-   boolean pause=playing();
+   boolean pause=state.getState()==PlaybackState.STATE_PLAYING&&!(selectedBt&&streamPaused);
    long action=next?PlaybackState.ACTION_SKIP_TO_NEXT:prev?PlaybackState.ACTION_SKIP_TO_PREVIOUS:pause?PlaybackState.ACTION_PAUSE:PlaybackState.ACTION_PLAY;
    long supported=state.getActions();
-   if(mode==1||(mode==0&&supported!=0&&(supported&action)==0)){
+   if(mode==1||mode==4||(mode==0&&(selectedBt||(supported!=0&&(supported&action)==0)))){
+    if(mode==4&&!next&&!prev)code=pause?KeyEvent.KEYCODE_MEDIA_PAUSE:KeyEvent.KEYCODE_MEDIA_PLAY;
     long now=SystemClock.uptimeMillis();
     boolean sent=c.dispatchMediaButtonEvent(new KeyEvent(now,now,KeyEvent.ACTION_DOWN,code,0));
-    c.dispatchMediaButtonEvent(new KeyEvent(now,now,KeyEvent.ACTION_UP,code,0));
-    if(sent)return true;
+    if(sent){
+     try{c.dispatchMediaButtonEvent(new KeyEvent(now,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,code,0));}
+     catch(RuntimeException ignored){}
+     return true;
+    }
    }
    MediaController.TransportControls controls=c.getTransportControls();
    if(next)controls.skipToNext();

@@ -53,13 +53,15 @@ public final class Dashboard extends Activity {
    prefs.edit().putBoolean("btAsked",true).apply();btOptions();
   }
  }
- @Override protected void onPause(){pager.pause();resumed=false;lighting.stop();panel.ribbon.stop();sessions.stop();stopGps();panel.removeCallbacks(tick);super.onPause();}
+ @Override protected void onPause(){pager.pause();resumed=false;panel.removeCallbacks(checkCommand);lighting.stop();panel.ribbon.stop();sessions.stop();stopGps();panel.removeCallbacks(tick);super.onPause();}
  LocationManager manager;
  LocationListener listener;
  static final String FINE=android.Manifest.permission.ACCESS_FINE_LOCATION;
  boolean precise(){return checkSelfPermission(FINE)==PackageManager.PERMISSION_GRANTED;}
- final Runnable expire=()->panel.reading(-1,"Нет сигнала");
+ long lastFix=-1;
+ final Runnable expire=()->{lastFix=-1;panel.reading(-1,"Нет сигнала");};
  void stopGps(){
+  lastFix=-1;
   panel.removeCallbacks(expire);
   if(listener!=null){
    LocationListener old=listener;listener=null;
@@ -82,17 +84,26 @@ public final class Dashboard extends Activity {
      long age=(SystemClock.elapsedRealtimeNanos()-location.getElapsedRealtimeNanos())/1000000L;
      float uncertainty=Build.VERSION.SDK_INT>=26&&location.hasSpeedAccuracy()?location.getSpeedAccuracyMetersPerSecond():0;
      int v=Speed.kmh(location.hasSpeed()?location.getSpeed():-1f,uncertainty,age);
+     long stamp=location.getElapsedRealtimeNanos()/1000000L;
+     if(v<0){
+      if(lastFix<0)panel.reading(-1,location.hasSpeed()?"Слабый GPS":"Нет скорости");
+      else {panel.signal="Слабый GPS";panel.invalidate();}
+      return;
+     }
+     if(stamp<=lastFix)return;
      panel.removeCallbacks(expire);
-     panel.reading(v,v>=0?"GPS":location.hasSpeed()?"Слабый GPS":"Нет скорости");
-     if(v>=0)panel.postDelayed(expire,Speed.TTL_MS-age);
+     panel.interval=lastFix<0?600:(int)Math.min(750,Math.max(180,(stamp-lastFix)*3/4));
+     lastFix=stamp;
+     panel.reading(v,"GPS");
+     panel.postDelayed(expire,Speed.TTL_MS-age);
     }
     public void onProviderDisabled(String provider){
-     if(listener==this){panel.removeCallbacks(expire);panel.reading(-1,"GPS выключен");}
+     if(listener==this){lastFix=-1;panel.removeCallbacks(expire);panel.reading(-1,"GPS выключен");}
     }
-    public void onProviderEnabled(String provider){if(listener==this)panel.reading(-1,"Поиск GPS");}
+    public void onProviderEnabled(String provider){if(listener==this&&lastFix<0)panel.reading(-1,"Поиск GPS");}
     public void onStatusChanged(String provider,int status,Bundle extras){}
    };
-   manager.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000L,0f,listener,Looper.getMainLooper());
+   manager.requestLocationUpdates(LocationManager.GPS_PROVIDER,400L,0f,listener,Looper.getMainLooper());
   }catch(RuntimeException e){stopGps();panel.reading(-1,"GPS недоступен");}
  }
  void speedOptions(){
@@ -118,7 +129,7 @@ public final class Dashboard extends Activity {
   super.onActivityResult(request,result,data);
   if(request==Updater.SETTINGS)updater.permissionResult();
  }
- @Override protected void onDestroy(){updater.stop();pager.destroy();bluetooth.stop();if(current!=null)current.dismiss();super.onDestroy();}
+ @Override protected void onDestroy(){updater.stop();lighting.destroy();pager.destroy();bluetooth.stop();if(current!=null)current.dismiss();super.onDestroy();}
  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(current!=null)current.dismiss();pager.pause();pager.back();}
  @Override public void onBackPressed(){if(pager.back())return;if(!Intent.ACTION_MAIN.equals(getIntent().getAction())||!getIntent().hasCategory(Intent.CATEGORY_HOME))finish();}
  void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();}
@@ -133,12 +144,13 @@ public final class Dashboard extends Activity {
   items.put(red()?"Тема  ·  Красная → Бирюзовая":"Тема  ·  Бирюзовая → Красная",()->{
    prefs.edit().putBoolean("red",!red()).apply();panel.theme();
   });
+  items.put("Фары и пейзаж",this::landscape);
   items.put("Назначить приложения",()->show(new AlertDialog.Builder(this).setTitle("Выберите ярлык").setItems(names,(s,k)->pick(k))));
   items.put("Треки и исполнители",this::trackOptions);
   items.put("Настройки Android",()->system(Settings.ACTION_SETTINGS));
   items.put("Выбор главного экрана",()->system(Settings.ACTION_HOME_SETTINGS));
   items.put("Открыть штатный рабочий стол",()->pick(-2));
-  items.put("О приложении",()->show(new AlertDialog.Builder(this).setTitle("Версия 1.14").setMessage("Проведите влево, чтобы открыть все приложения. Свайп вправо вернёт на главный экран. Удерживайте значок и перетащите на нужное место. Для прокрутки подведите его к верхнему или нижнему краю списка.\n\nУдерживайте «Яркость», чтобы настроить смену дня и ночи.\n\nНажмите на волну для проверки данных трека, на скорость для настройки GPS.\n\nЧтобы добавить приложение на главный экран, зажмите его в списке, подержите у левого края и отпустите над нижней кнопкой. Для возврата прежней кнопки удерживайте новый ярлык. «Кнопки руля» открывает штатное приложение обучения.\n\nДля возврата выберите прежний главный экран в настройках Android.")));
+  items.put("О приложении",()->show(new AlertDialog.Builder(this).setTitle("Версия 1.15").setMessage("Проведите влево, чтобы открыть все приложения. Свайп вправо вернёт на главный экран. Удерживайте значок и перетащите на нужное место. Для прокрутки подведите его к верхнему или нижнему краю списка.\n\nУдерживайте «Яркость», чтобы настроить смену дня и ночи.\n\nНажмите на волну для проверки данных трека, на скорость для настройки GPS.\n\nЧтобы добавить приложение на главный экран, зажмите его в списке, подержите у левого края и отпустите над нижней кнопкой. Для возврата прежней кнопки удерживайте новый ярлык. «Кнопки руля» открывает штатное приложение обучения.\n\nДля возврата выберите прежний главный экран в настройках Android.")));
   items.put("Кнопки плеера",this::controlOptions);
   items.put("Отключение Bluetooth",this::btOptions);
   String[] rows=items.keySet().toArray(new String[0]);
@@ -194,9 +206,9 @@ public final class Dashboard extends Activity {
   show(b);
  }
  void controlOptions(){
-  String[] options={"Авто · по возможностям плеера","Медиаклавиши плеера","Системные медиаклавиши","Прямые команды плеера"};
-  show(new AlertDialog.Builder(this).setTitle("Кнопки плеера").setSingleChoiceItems(options,prefs.getInt("keys",0),(d,i)->{
-   prefs.edit().putInt("keys",i).apply();d.dismiss();
+  String[] options={"Авто · подбор при повторном нажатии","Медиаклавиши плеера","Системные медиаклавиши","Прямые команды плеера","Раздельные команды пуска и паузы"};
+  show(new AlertDialog.Builder(this).setTitle(sessions.commandInfo()+"\n"+lastCommand).setNeutralButton("Доступ к плеерам",(d,i)->trackOptions()).setSingleChoiceItems(options,prefs.getInt("keys",0),(d,i)->{
+   resetRoute();prefs.edit().putInt("keys",i).apply();d.dismiss();
   }));
  }
  void trackOptions(){
@@ -239,18 +251,34 @@ public final class Dashboard extends Activity {
    }
   }).setPositiveButton("К режимам",(d,i)->landscape()));
  }
+ void lampStep(Map<String,Integer> off,String result){
+  AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("Проверка фар");
+  if(result==null){
+   boolean first=off==null;
+   b.setMessage("На стоянке "+(first?"выключите фары":"включите ближний свет")+
+    " и подождите пару секунд. Не меняйте яркость вручную.\n\n"+lighting.info())
+    .setPositiveButton(first?"Свет выключен":"Свет включён",(d,i)->lighting.capture(off));
+   if(first)b.setNeutralButton("Сбросить",(d,i)->{lighting.clear();landscape();});
+  }else if(result.isEmpty()){
+   b.setMessage("Доступные показатели не изменились. Если экран тускнеет, подсветкой может управлять сама магнитола. Попробуйте ещё раз или выберите смену по часам.")
+    .setPositiveButton("Повторить",(d,i)->lampStep(null,null))
+    .setNeutralButton("По часам",(d,i)->{prefs.edit().putInt("sky",SkySchedule.CLOCK).apply();lighting.sync();timetable();});
+  }else b.setMessage("Изменение обнаружено и сохранено.\n"+result+"\n\nВыключите свет и проверьте, что вернулось солнце.");
+  show(b);
+ }
  void landscape(){
-  int n=lighting.level();
   String[] choices={"Авто · расписание и затемнение","Всегда день","Всегда ночь",
    "Только по времени · день "+hhmm(lighting.morning())+" – "+hhmm(lighting.evening()),
-   "Только по яркости Android","Запомнить яркость как ночную"};
-  show(new AlertDialog.Builder(this).setTitle("Пейзаж  ·  яркость Android "+(n<0?"—":String.valueOf(n)))
+   lighting.key().isEmpty()?"По яркости Android":"По фарам · "+lighting.key(),"Запомнить яркость как ночную"};
+  show(new AlertDialog.Builder(this).setTitle(lighting.info())
+   .setPositiveButton("Проверить фары",(d,i)->lampStep(null,null))
    .setNeutralButton("Расписание",(d,i)->timetable())
    .setSingleChoiceItems(choices,prefs.getInt("sky",0),(d,i)->{
     SharedPreferences.Editor e=prefs.edit();
     if(i==5){
      int current=lighting.level();
      if(current<0){toast("Яркость недоступна");return;}
+     lighting.clear();
      e.putInt("cutoff",current).putInt("sky",SkySchedule.BRIGHTNESS).putInt("light",0);
     }else{
      e.putInt("sky",i);
@@ -350,14 +378,54 @@ public final class Dashboard extends Activity {
   ComponentName cn=ComponentName.unflattenFromString(prefs.getString("app"+id,""));
   if(cn==null||!launch(cn,false))pick(id);
  }
+ String lastCommand="Нажмите кнопку под треком для проверки";
+ int route,attempt;
+ static final int[] BT_KEYS={1,3,2,4},LOCAL_KEYS={3,1,2,4};
+ int[] keyRoutes(){return sessions.wireless()?BT_KEYS:LOCAL_KEYS;}
+ String routeApp="",beforeCommand="";
+ void resetRoute(){panel.removeCallbacks(checkCommand);route=attempt=0;}
+ String playback(){
+  Track t=panel.track;
+  return sessions.packageId()+"|"+sessions.playing()+"|"+(t==null?"":t.heading()+"|"+t.detail());
+ }
+ final Runnable checkCommand=()->{
+  sessions.rescan();
+  if(!beforeCommand.equals(playback())){
+   lastCommand+=" · отклик есть";attempt=0;return;
+  }
+  lastCommand+=" · без изменения трека или паузы";
+  if(prefs.getInt("keys",0)!=0)return;
+  // Switch routes only for the next physical tap, never replay a delayed skip.
+  if(!sessions.hasTarget()){
+   toast(panel.permitted?"Нет медиасеанса. Проверьте штатный плеер":"Настройки → Треки и исполнители");
+   return;
+  }
+  int[] routes=keyRoutes();
+  route=(route+1)%routes.length;
+  if(++attempt>=routes.length){toast("Нет отклика. Настройки → Кнопки плеера");attempt=0;}
+  else toast("Нет отклика. Нажмите ещё раз для другого способа");
+ };
  void media(int code){
-  if(sessions.command(code,prefs.getInt("keys",0)))return;
-  try{
+  panel.removeCallbacks(checkCommand);
+  sessions.rescan();
+  if(!routeApp.equals(sessions.packageId())){resetRoute();routeApp=sessions.packageId();}
+  int mode=prefs.getInt("keys",0);
+  beforeCommand=playback();
+  if(mode==0){
+   int[] routes=keyRoutes();
+   mode=routes[route];
+  }
+  if(sessions.command(code,mode)){
+   lastCommand=mode==3?"Прямая команда":mode==4?"Раздельные клавиши":"Клавиши плеера";
+  }else try{
    AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE);
    long t=SystemClock.uptimeMillis();
    am.dispatchMediaKeyEvent(new KeyEvent(t,t,KeyEvent.ACTION_DOWN,code,0));
-   am.dispatchMediaKeyEvent(new KeyEvent(t,t,KeyEvent.ACTION_UP,code,0));
-  }catch(RuntimeException e){toast("Откройте плеер для управления звуком");}
+   am.dispatchMediaKeyEvent(new KeyEvent(t,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,code,0));
+   lastCommand="Системная клавиша";
+  }catch(RuntimeException e){lastCommand="Команда недоступна";toast("Откройте плеер для управления звуком");return;}
+  lastCommand+=" · "+code;
+  panel.postDelayed(checkCommand,1800);
  }
  final class Ribbon extends View {
   final AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
@@ -473,17 +541,31 @@ public final class Dashboard extends Activity {
    permitted=allowed;track=value;
    captions.set(value,SystemClock.uptimeMillis());
    if(ribbon.watching&&sessions.hasTarget())ribbon.animateMusic(sessions.playing());
-   if(ribbon.watching&&sessions.disconnected()&&!sessions.playing())ribbon.animateMusic(false);
+   if(ribbon.watching&&value==null&&!sessions.playing())ribbon.animateMusic(false);
    musicTitle.setContentDescription(value==null?"Музыка. Открыть плеер":value.heading()+" "+value.detail()+". Открыть плеер");
    sourceButton.setContentDescription(value==null?"Треки и исполнители":value.source+". Подробнее о треке");
    invalidate();
   }
   String digits="—",signal="Включить GPS";
   View speedButton;
+  int interval=600;
+  void drawSpeed(Canvas c,long now){
+   p.setTextSize(154);
+   if(!speed.active(now)){c.drawText(digits,65,256,p);return;}
+   float value=speed.value(now);
+   int lower=(int)value;
+   float fraction=value-lower;
+   // Crossfade adjacent readings with a short vertical roll, including 9 → 10.
+   p.setAlpha(Math.round(255*(1-fraction)));
+   c.drawText(String.valueOf(lower),65,256-12*fraction,p);
+   p.setAlpha(Math.round(255*fraction));
+   c.drawText(String.valueOf(lower+1),65,268-12*fraction,p);
+   p.setAlpha(255);
+  }
   void reading(int value,String status){
    String text=value<0?"—":String.valueOf(value);
    if(digits.equals(text)&&signal.equals(status))return;
-   speed.set(value,SystemClock.uptimeMillis(),360);
+   speed.set(value,SystemClock.uptimeMillis(),interval);
    digits=text;signal=status;
    speedButton.setContentDescription(text+" км/ч. "+signal);invalidate();
   }
@@ -668,7 +750,7 @@ public final class Dashboard extends Activity {
    }else c.drawPath(playShape,blend);
    if(speed.active(now)||sky.active(now))postInvalidateOnAnimation();
    p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextSize(43);p.setColor(0xfff2f7fa);c.drawText(time,37,62,p);
-   p.setTextSize(154);c.drawText(speed.active(now)?String.valueOf(Math.round(speed.value(now))):digits,65,256,p);
+   drawSpeed(c,now);
    p.setTextSize(34);c.drawText("км/ч",74,313,p);
    p.setTextSize(24);p.setColor(red()?0xffff7469:0xff76e6d3);c.drawCircle(195,303,6,p);
    if(digits.equals("—"))p.setColor(0xfff2f7fa);

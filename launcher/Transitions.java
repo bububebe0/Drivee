@@ -8,13 +8,15 @@ final class Transitions {
   private Track shown,next;
   private long start;
   private float fromAlpha,fromY;
-  private boolean moving;
+  private boolean moving,initialized;
 
   void set(Track value,long now){
-   if(value==null||next==null){
+   if(!initialized){
+    initialized=true;
     shown=next=value;moving=false;return;
    }
-   if(next.heading().equals(value.heading())&&next.detail().equals(value.detail()))return;
+   if(next==value)return;
+   if(next!=null&&value!=null&&next.heading().equals(value.heading())&&next.detail().equals(value.detail()))return;
    if(outgoing(now)){next=value;return;}
    shown=next;
    fromAlpha=opacity(now);

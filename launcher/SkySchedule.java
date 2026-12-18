@@ -5,8 +5,15 @@ import java.util.Calendar;
 final class SkySchedule {
  static final int AUTO=0, DAY=1, NIGHT=2, CLOCK=3, BRIGHTNESS=4;
  static final int MORNING=7*60, EVENING=20*60;
+ static final class Sensor {
+  static int night(int day,int night,int current){
+   if(day<0||night<0||current<0||day==night)return -1;
+   return Math.abs(current-day)>Math.abs(current-night)?1:0;
+  }
+ }
  private int anchor=-1;
  private boolean dimmed,nightUi,previousUi,seen;
+ boolean dimmed(){return dimmed;}
 
  static int minute(Calendar local){
   return local.get(Calendar.HOUR_OF_DAY)*60+local.get(Calendar.MINUTE);
@@ -23,12 +30,12 @@ final class SkySchedule {
   if(seen&&systemNight!=previousUi)nightUi=systemNight;
   seen=true;previousUi=systemNight;
   if(level<0){anchor=-1;dimmed=false;return;}
-  if(anchor<0){anchor=level;return;}
+  if(anchor<0){anchor=level;dimmed=cutoff>=0&&level<=cutoff;return;}
   if(cutoff>=0){
    if(level>cutoff+4)dimmed=false;
    else if(level<=cutoff&&anchor>cutoff)dimmed=true;
    if(level>cutoff||dimmed)anchor=level;
-  }else if(Math.abs(level-anchor)>=10){
+  }else if(Math.abs(level-anchor)>=5){
    dimmed=level<anchor;
    anchor=level;
   }

@@ -23,7 +23,14 @@ public final class TransitionsTest {
   f.set(track("One","New"),900);
   check(f.active(910));
   f.set(null,920);
-  check(f.visible(920)==null&&!f.active(920)&&f.visible(2000)==null);
+  check(f.visible(920)==a&&f.active(920));
+  f.set(null,970);
+  check(f.opacity(985)==.5f&&f.visible(1070)==null&&f.opacity(1070)==0);
+  check(f.opacity(1195)==.5f&&f.visible(1320)==null&&!f.active(1320));
+  f.set(a,1400);
+  check(f.visible(1500)==null&&f.active(1500)&&f.visible(1700)==a);
+  f.set(null,2000);f.set(b,2100);
+  check(f.visible(2150)==a&&f.visible(2171)==b);
   check(Transitions.axis(5,-3,10)==0);
   check(Transitions.axis(-70,4,10)==1);
   check(Transitions.axis(50,62,10)==-1);

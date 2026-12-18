@@ -2,8 +2,8 @@ package local.sever.rio;
 import java.util.*;
 class SystemClock {static long elapsedRealtime(){return 200;}static long uptimeMillis(){return 200;}}
 class KeyEvent {
- static final int ACTION_DOWN=0,ACTION_UP=1,KEYCODE_MEDIA_NEXT=87,KEYCODE_MEDIA_PREVIOUS=88;
- int type; KeyEvent(long a,long b,int action,int code,int rep){type=action;}
+ static final int ACTION_DOWN=0,ACTION_UP=1,KEYCODE_MEDIA_PLAY=126,KEYCODE_MEDIA_PAUSE=127,KEYCODE_MEDIA_NEXT=87,KEYCODE_MEDIA_PREVIOUS=88;
+ int type,key; KeyEvent(long a,long b,int action,int code,int rep){type=action;key=code;}
 }
 class Looper {static Looper getMainLooper(){return null;}}
 class Handler {Handler(Looper l){}}
@@ -52,8 +52,8 @@ class MediaController {
   void pause(){pause++;}
   void play(){play++;}
  }
- int down,up;
- boolean dispatchMediaButtonEvent(KeyEvent e){if(e.type==0)down++;else up++;return true;}
+ int down,up,last; boolean accept=true;
+ boolean dispatchMediaButtonEvent(KeyEvent e){last=e.key;if(!accept)return false;if(e.type==0)down++;else up++;return true;}
  TransportControls keys=new TransportControls();
  TransportControls getTransportControls(){return keys;}
  Object getSessionToken(){return this;}
@@ -84,12 +84,16 @@ public class SessionTest{
   MediaController bt=new MediaController("com.android.bluetooth");bt.m.m.put("title","BT");bt.m.m.put("album","Artist");
   m.list.clear();m.list.add(bt);m.listener.onActiveSessionsChanged(m.list);
   check(t.title.equals("BT")&&t.artist.equals("Artist")&&t.source.equals("Bluetooth")&&a.cb==null);
-  check(sessions.command(87,0)&&bt.keys.next==1);
-  check(sessions.command(88,0)&&bt.keys.prev==1);
-  check(sessions.command(85,0)&&bt.keys.pause==1);
+  check(sessions.wireless()&&sessions.command(87,0)&&bt.last==87&&bt.down==1&&bt.up==1&&bt.keys.next==0);
+  check(sessions.command(85,4)&&bt.last==127);
+  bt.accept=false;check(sessions.command(87,0)&&bt.keys.next==1);
+  bt.accept=true;bt.down=bt.up=0;
+  check(sessions.command(88,3)&&bt.keys.prev==1);
+  check(sessions.command(85,3)&&bt.keys.pause==1);
   bt.state.s=2;bt.cb.onPlaybackStateChanged(bt.state);
   check(!sessions.playing()&&sessions.hasTarget()&&t==null);
-  check(sessions.command(85,0)&&bt.keys.play==1);
+  check(sessions.command(85,3)&&bt.keys.play==1);
+  check(sessions.command(85,4)&&bt.last==126);bt.down=bt.up=0;
   bt.state.s=3;bt.cb.onPlaybackStateChanged(bt.state);
   check(sessions.command(87,1)&&bt.down==1&&bt.up==1&&bt.keys.next==1);
   check(!sessions.command(87,2)&&bt.down==1);

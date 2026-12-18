@@ -94,15 +94,23 @@ final class Pager extends FrameLayout {
   void size(float s){
    getLayoutParams().width=Math.round(248*s);
    setTextSize(TypedValue.COMPLEX_UNIT_PX,25*s);
-   setPadding(Math.round(62*s),0,Math.round(13*s),0);
+   setPadding(Math.round(9*s),0,Math.round(13*s),0);
+   setCompoundDrawablePadding(Math.round(7*s));
+   int side=Math.round(58*s);
+   badge.setBounds(0,0,side,side);setCompoundDrawables(badge,null,null,null);
   }
-  @Override protected void onDraw(android.graphics.Canvas c){
-   super.onDraw(c);
-   c.save();c.scale(getWidth()/248f,getHeight()/69f);
+  private final android.graphics.drawable.Drawable badge=new android.graphics.drawable.Drawable(){
+   @Override public void draw(android.graphics.Canvas c){
+   android.graphics.Rect r=getBounds();
+   c.save();c.translate(r.left,r.top);c.scale(r.width()/69f,r.height()/69f);
    brush.setColor(warm?0xff30161b:0xff0a2b31);c.drawCircle(34,34.5f,25,brush);
    brush.setColor(warm?0xffffa096:0xffa0f4e3);c.drawPath(house,brush);
    c.restore();
-  }
+   }
+   public void setAlpha(int alpha){brush.setAlpha(alpha);}
+   public void setColorFilter(android.graphics.ColorFilter f){brush.setColorFilter(f);}
+   public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+  };
   @Override protected void drawableStateChanged(){
    super.drawableStateChanged();
    if(down==isPressed())return;

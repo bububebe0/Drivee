@@ -19,7 +19,7 @@ public class SkyScheduleTest {
   s.observe(230,false,-1);check(!auto(s,800));check(auto(s,1200));
   s.observe(230,true,-1);check(auto(s,800));s.observe(230,false,-1);check(!auto(s,800));
   check(s.dark(4,800,420,1200,true));check(!s.dark(4,100,420,1200,false));
-  s.reset();s.observe(40,false,45);check(!auto(s,420));
+  s.reset();s.observe(40,false,45);check(auto(s,420));
   s.observe(200,false,45);s.observe(40,false,45);check(auto(s,420));
   s.reset();s.observe(200,false,-1);
   check(auto(s,1199)==false&&auto(s,1320)&&!auto(s,434));
@@ -35,6 +35,11 @@ public class SkyScheduleTest {
   check(!auto(s,SkySchedule.minute(time)));
   time.setTimeZone(TimeZone.getTimeZone("GMT+04:00"));
   check(auto(s,SkySchedule.minute(time)));
+  check(SkySchedule.Sensor.night(150,90,100)==1);
+  check(SkySchedule.Sensor.night(150,90,140)==0);
+  check(SkySchedule.Sensor.night(0,1,1)==1);
+  check(SkySchedule.Sensor.night(1,1,1)==-1);
+  check(SkySchedule.Sensor.night(1,0,-1)==-1);
   System.out.println("Schedule tests passed: "+checks+" checks");
  }
 }
