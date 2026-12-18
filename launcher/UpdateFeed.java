@@ -7,9 +7,13 @@ import java.security.NoSuchAlgorithmException;
 import java.net.*;
 import javax.net.ssl.HttpsURLConnection;
 
-/** Only contact this repository. No server-controlled URLs or filesystem paths. */
+/** Read the latest published manifest, then pin the APK request to that tag. */
 public final class UpdateFeed {
- static final String BASE="https://raw.githubusercontent.com/bububebe0/Drivee/main/updates/";
+ static final String RELEASES="/bububebe0/Drivee/releases/";
+ static final String BASE="https://github.com"+RELEASES;
+ static final String MANIFEST=BASE+"latest/download/stable.properties";
+ static final String VERSION="[0-9]{1,5}([.][0-9]{1,5}){1,2}";
+ static final int MAX_REDIRECTS=4;
  static final int LIMIT=24*1024*1024;
  final int code,size;
  final String name,hash;
@@ -21,7 +25,7 @@ public final class UpdateFeed {
    code=Integer.parseInt(p.getProperty("code",""));
    size=Integer.parseInt(p.getProperty("size",""));
    hash=p.getProperty("sha256","");
-   if(code<1||size<1||size>LIMIT||!name.matches("[0-9]{1,5}([.][0-9]{1,5}){1,2}")||!hash.matches("[a-f0-9]{64}"))throw new Invalid();
+   if(code<1||size<1||size>LIMIT||!name.matches(VERSION)||!hash.matches("[a-f0-9]{64}"))throw new Invalid();
   }catch(NumberFormatException e){throw new Invalid();}
  }
  static UpdateFeed parse(InputStream input) throws IOException{
@@ -33,28 +37,49 @@ public final class UpdateFeed {
   return new UpdateFeed(p);
  }
  String filename(){return "Drivee-"+name+".apk";}
+ String apkUrl(){return BASE+"download/v"+name+"/"+filename();}
  boolean newer(long installed){return code>installed;}
- static HttpsURLConnection connect(String file)throws IOException{
-  HttpsURLConnection c=(HttpsURLConnection)new URL(BASE+file).openConnection();
-  c.setConnectTimeout(12000);c.setReadTimeout(18000);
-  c.setInstanceFollowRedirects(false);c.setUseCaches(false);
-  c.setRequestProperty("Accept-Encoding","identity");
-  c.setRequestProperty("Cache-Control","no-cache");
-  c.setRequestProperty("User-Agent","Drivee-Android");
+ static URL redirect(URL from,String location)throws Invalid{
+  if(location==null||location.isEmpty())throw new Invalid();
   try{
-   int status=c.getResponseCode();
-   if(status==404)throw new FileNotFoundException();
-   if(status!=200)throw new IOException("HTTP "+status);
-   return c;
-  }catch(IOException e){c.disconnect();throw e;}
+   URI next=from.toURI().resolve(new URI(location));
+   if(!"https".equalsIgnoreCase(next.getScheme())||next.getRawFragment()!=null)throw new Invalid();
+   String host=next.getRawAuthority();
+   // /latest/download resolves to a versioned manifest before the signed asset URL.
+   boolean manifest=MANIFEST.equals(from.toExternalForm())&&"github.com".equalsIgnoreCase(host)
+     &&next.getRawPath().matches(RELEASES+"download/v"+VERSION+"/stable[.]properties");
+   if(!manifest&&!"release-assets.githubusercontent.com".equalsIgnoreCase(host))throw new Invalid();
+   return next.toURL();
+  }catch(URISyntaxException|MalformedURLException|IllegalArgumentException ex){throw new Invalid();}
+ }
+ private static HttpsURLConnection connect(String address)throws IOException{
+  URL url=new URL(address);
+  for(int hops=0;hops<=MAX_REDIRECTS;hops++){
+   if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+   HttpsURLConnection c=(HttpsURLConnection)url.openConnection();
+   c.setConnectTimeout(12000);c.setReadTimeout(18000);
+   c.setInstanceFollowRedirects(false);c.setUseCaches(false);
+   c.setRequestProperty("Accept-Encoding","identity");
+   c.setRequestProperty("Cache-Control","no-cache");
+   c.setRequestProperty("User-Agent","Drivee-Android");
+   boolean keep=false;
+   try{
+    int status=c.getResponseCode();
+    if(status==200){keep=true;return c;}
+    if(status==404)throw new FileNotFoundException();
+    if(status!=301&&status!=302&&status!=303&&status!=307&&status!=308)throw new IOException("HTTP "+status);
+    url=redirect(url,c.getHeaderField("Location"));
+   }finally{if(!keep)c.disconnect();}
+  }
+  throw new Invalid();
  }
  static UpdateFeed latest()throws IOException{
-  HttpsURLConnection c=connect("stable.properties");
+  HttpsURLConnection c=connect(MANIFEST);
   try(InputStream in=c.getInputStream()){return parse(in);}
   finally{c.disconnect();}
  }
  void download(File file,Progress progress)throws IOException{
-  HttpsURLConnection c=connect(filename());
+  HttpsURLConnection c=connect(apkUrl());
   try(InputStream in=c.getInputStream();OutputStream out=new BufferedOutputStream(new FileOutputStream(file))){
    String digest=copy(in,out,size,progress);
    if(!hash.equals(digest)||file.length()!=size)throw new Invalid();

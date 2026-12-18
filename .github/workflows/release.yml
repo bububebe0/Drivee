@@ -62,8 +62,9 @@ jobs:
           set -euo pipefail
           tag="v$VERSION"
           if gh release view "$tag" --json tagName > /dev/null 2>&1; then
-            gh release download "$tag" --pattern "$APK" --dir published
+            gh release download "$tag" --pattern "$APK" --pattern stable.properties --dir published
             cmp "$APK" "published/$APK"
+            cmp stable.properties published/stable.properties
             exit 0
           fi
           current=$(gh api "repos/$GH_REPO/contents/updates/stable.properties?ref=main" --jq .content | base64 --decode)
@@ -77,5 +78,5 @@ jobs:
             echo
             printf 'SHA-256 `%s`\n' "$HASH"
           } > notes.md
-          gh release create "$tag" "$APK" --repo "$GH_REPO" --target "$GITHUB_SHA" \
+          gh release create "$tag" "$APK" stable.properties --repo "$GH_REPO" --target "$GITHUB_SHA" \
             --title "Drivee $VERSION" --notes-file notes.md

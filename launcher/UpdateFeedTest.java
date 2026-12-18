@@ -1,5 +1,6 @@
 package local.sever.rio;
 import java.io.*;
+import java.net.URL;
 import java.util.*;
 
 public class UpdateFeedTest {
@@ -10,11 +11,34 @@ public class UpdateFeedTest {
  static void bad(String s)throws Exception{
   try{parse(s);throw new AssertionError("Invalid metadata accepted");}catch(UpdateFeed.Invalid expected){}
  }
+ static void blocked(URL from,String location)throws Exception{
+  try{UpdateFeed.redirect(from,location);throw new AssertionError("Unexpected redirect accepted");}
+  catch(UpdateFeed.Invalid expected){}
+ }
+ static void redirects(UpdateFeed feed)throws Exception{
+  URL latest=new URL(UpdateFeed.MANIFEST);
+  URL apk=new URL(feed.apkUrl());
+  String prefix="https://github.com/bububebe0/Drivee/releases/download/v"+feed.name+"/";
+  check(apk.toString().equals(prefix+"Drivee-"+feed.name+".apk"));
+  URL tagged=UpdateFeed.redirect(latest,prefix+"stable.properties");
+  String asset="https://release-assets.githubusercontent.com/github-production-release-asset/1/2?sig=a%2Bb%3D&n=1";
+  check(UpdateFeed.redirect(tagged,asset).toString().equals(asset));
+  check(UpdateFeed.redirect(apk,asset).toString().equals(asset));
+  blocked(apk,null);blocked(apk,"");blocked(apk,"http://release-assets.githubusercontent.com/file");
+  blocked(apk,"https://release-assets.githubusercontent.com.example.org/file");
+  blocked(apk,"https://release-assets.githubusercontent.com@other.example/file");
+  blocked(apk,"https://release-assets.githubusercontent.com:8443/file");
+  blocked(latest,"https://github.com/other/Drivee/releases/download/v1.14/stable.properties");
+  blocked(apk,prefix+"stable.properties");
+  blocked(apk,"https://raw.githubusercontent.com/bububebe0/Drivee/main/updates/"+feed.filename());
+  blocked(latest,"/bububebe0/Drivee/releases/download/v1.14/unexpected.apk");
+ }
  public static void main(String[] args)throws Exception{
   File directory=new File(args[0]);
   UpdateFeed feed;
   try(InputStream in=new FileInputStream(new File(directory,"stable.properties"))){feed=UpdateFeed.parse(in);}
   File apk=new File(directory,feed.filename());
+  redirects(feed);
   check(feed.matches(apk));
   check(feed.newer(feed.code-1)&&!feed.newer(feed.code)&&!feed.newer(feed.code+1));
   String raw="code="+feed.code+"\nsize="+feed.size+"\nsha256="+feed.hash+"\nversion="+feed.name;

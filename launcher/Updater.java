@@ -51,7 +51,7 @@ final class Updater {
    try{
     Runnable result=work.run(n->{
      if(ticket!=generation)throw new InterruptedIOException();
-     host.runOnUiThread(()->{if(visible(ticket,progress))progress.setMessage("Загрузка обновления…  "+n+" %");});
+    host.runOnUiThread(()->{if(visible(ticket,progress))progress.setMessage("Загрузка из GitHub Releases…  "+n+" %");});
     });
     host.runOnUiThread(()->{if(visible(ticket,progress))result.run();});
    }catch(Exception e){
@@ -64,7 +64,7 @@ final class Updater {
   progress.setOnDismissListener(d->{if(generation==ticket){generation++;job.cancel(true);}});
  }
  void check(){
-  task("Проверяем версию на GitHub…",report->{
+  task("Проверяем версию в GitHub Releases…",report->{
    PackageInfo local=installed();
    UpdateFeed feed=UpdateFeed.latest();
    if(!feed.newer(code(local)))return ()->host.show(dialog("Установлен «Drivee» "+local.versionName+". Новых версий нет."));
