@@ -1,6 +1,6 @@
 # «Drivee» в движении
 
-[Главная](../README.md) · [Скачать APK](https://raw.githubusercontent.com/bububebe0/Drivee/main/updates/Drivee-1.13.apk)
+[Главная](../README.md) · [Скачать APK из последнего выпуска](https://github.com/bububebe0/Drivee/releases/latest)
 
 Демонстрации собраны из графики проекта. Номера версий указывают, когда появилась функция. Значки приложений и данные треков приведены для примера.
 

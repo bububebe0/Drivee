@@ -1,0 +1,77 @@
+name: Publish Drivee APK
+
+on:
+  push:
+    branches: [main]
+    paths: [updates/stable.properties]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: drivee-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'bububebe0/Drivee' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify the signed APK from the triggering commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          fetch() {
+            gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$GH_REPO/contents/updates/$1?ref=$GITHUB_SHA" > "$1"
+          }
+          fetch stable.properties
+          field() { sed -n "s/^$1=//p" stable.properties | tr -d '\r'; }
+          version=$(field version)
+          code=$(field code)
+          size=$(field size)
+          hash=$(field sha256)
+          [[ "$version" =~ ^[0-9]{1,5}(\.[0-9]{1,5}){1,2}$ ]]
+          [[ "$code" =~ ^[1-9][0-9]{0,9}$ && "$size" =~ ^[1-9][0-9]{0,7}$ ]]
+          [[ "$hash" =~ ^[0-9a-f]{64}$ && "$size" -le 25165824 ]]
+          apk="Drivee-$version.apk"
+          fetch "$apk"
+          [[ "$(stat -c %s "$apk")" == "$size" ]]
+          echo "$hash  $apk" | sha256sum --check
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$apk" > cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 5f51e534b42ea1a874645a0018edc294a972a1915553c9a95f90b23b2058fc5a' cert.txt
+          "$tools/aapt" dump badging "$apk" > metadata.txt
+          grep -F "package: name='local.sever.rio' versionCode='$code' versionName='$version'" metadata.txt
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "APK=$apk" >> "$GITHUB_ENV"
+          echo "HASH=$hash" >> "$GITHUB_ENV"
+
+      - name: Attach the APK to a new GitHub release
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" --json tagName > /dev/null 2>&1; then
+            gh release download "$tag" --pattern "$APK" --dir published
+            cmp "$APK" "published/$APK"
+            exit 0
+          fi
+          current=$(gh api "repos/$GH_REPO/contents/updates/stable.properties?ref=main" -H 'Accept: application/vnd.github.raw+json')
+          [[ "$current" == "$(cat stable.properties)" ]]
+          {
+            sed -n 's/^# notes=//p' stable.properties
+            echo
+            echo "Скачайте **$APK** из раздела **Assets** и откройте на магнитоле поверх предыдущей версии. Удалять Drivee не нужно."
+            echo
+            echo 'С версии 1.12 доступно обновление через **Настройки → Проверить обновления**.'
+            echo
+            printf 'SHA-256 `%s`\n' "$HASH"
+          } > notes.md
+          gh release create "$tag" "$APK" --repo "$GH_REPO" --target "$GITHUB_SHA" \
+            --title "Drivee $VERSION" --notes-file notes.md
