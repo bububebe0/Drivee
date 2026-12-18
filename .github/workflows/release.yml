@@ -43,8 +43,12 @@ jobs:
           fetch "$apk"
           [[ "$(stat -c %s "$apk")" == "$size" ]]
           echo "$hash  $apk" | sha256sum --check
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          "$tools/apksigner" verify --print-certs "$apk" > cert.txt
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee cert.txt
+          grep -Fx 'Number of signers: 1' cert.txt
           grep -Fx 'Signer #1 certificate SHA-256 digest: 5f51e534b42ea1a874645a0018edc294a972a1915553c9a95f90b23b2058fc5a' cert.txt
           "$tools/aapt" dump badging "$apk" > metadata.txt
           grep -F "package: name='local.sever.rio' versionCode='$code' versionName='$version'" metadata.txt
