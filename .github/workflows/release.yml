@@ -27,8 +27,8 @@ jobs:
         run: |
           set -euo pipefail
           fetch() {
-            gh api -H 'Accept: application/vnd.github.raw+json' \
-              "repos/$GH_REPO/contents/updates/$1?ref=$GITHUB_SHA" > "$1"
+            curl --fail --silent --show-error --retry 3 --max-time 60 \
+              "https://raw.githubusercontent.com/$GH_REPO/$GITHUB_SHA/updates/$1" --output "$1"
           }
           fetch stable.properties
           field() { sed -n "s/^$1=//p" stable.properties | tr -d '\r'; }
@@ -62,7 +62,7 @@ jobs:
             cmp "$APK" "published/$APK"
             exit 0
           fi
-          current=$(gh api "repos/$GH_REPO/contents/updates/stable.properties?ref=main" -H 'Accept: application/vnd.github.raw+json')
+          current=$(gh api "repos/$GH_REPO/contents/updates/stable.properties?ref=main" --jq .content | base64 --decode)
           [[ "$current" == "$(cat stable.properties)" ]]
           {
             sed -n 's/^# notes=//p' stable.properties
