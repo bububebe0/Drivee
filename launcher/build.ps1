@@ -11,7 +11,7 @@ New-Item -ItemType Directory -Path "$build\classes","$build\dex" | Out-Null
 & "$bt\aapt2.exe" link -I $api --manifest AndroidManifest.xml -A assets -o "$build\unsigned.apk" "$build\res.zip"
 Copy-Item $api "$build\android.jar"
 $api="$build\android.jar"
-javac -encoding UTF-8 --release 8 -classpath $api -d "$build\classes" Dashboard.java Speed.java Wave.java MusicAccess.java Sessions.java Track.java Motion.java Lighting.java BtEvents.java SkySchedule.java Pager.java Transitions.java AppOrder.java Dock.java SkyPhase.java Starlight.java UpdateFeed.java Updater.java UpdateProvider.java
+javac -encoding UTF-8 --release 8 -classpath $api -d "$build\classes" Dashboard.java ThemeTargets.java Speed.java Wave.java MusicAccess.java Sessions.java Track.java Motion.java Lighting.java BtEvents.java SkySchedule.java Pager.java Transitions.java AppOrder.java Dock.java SkyPhase.java Starlight.java UpdateFeed.java Updater.java UpdateProvider.java
 jar cf "$build\classes.jar" -C "$build\classes" .
 java -cp "$bt\lib\d8.jar" com.android.tools.r8.D8 --min-api 23 --lib $api --output "$build\dex" "$build\classes.jar"
 jar uf "$build\unsigned.apk" -C "$build\dex" classes.dex

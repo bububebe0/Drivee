@@ -6,6 +6,8 @@
 Set-Location launcher
 .\build.ps1
 .\TestSessions.ps1
+javac -encoding UTF-8 -d checks ThemeTargets.java ThemeTargetsTest.java
+java -cp checks local.sever.rio.ThemeTargetsTest
 javac -encoding UTF-8 -d checks UpdateFeed.java UpdateFeedTest.java
 java -cp checks local.sever.rio.UpdateFeedTest ../updates
 ```

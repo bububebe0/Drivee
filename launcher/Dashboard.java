@@ -127,21 +127,61 @@ public final class Dashboard extends Activity {
   current=b.setNegativeButton("Закрыть",null).show();
  }
  void menu(){
-  String[] rows={"Проверить обновления",red()?"Тема  ·  Красная → Бирюзовая":"Тема  ·  Бирюзовая → Красная","Назначить приложения","Треки и исполнители","Настройки Android","Выбор главного экрана","Открыть штатный рабочий стол","О приложении","Кнопки плеера","Отключение Bluetooth"};
-  show(new AlertDialog.Builder(this).setTitle("Настройки").setItems(rows,(d,i)->{
-   switch(i-1){
-    case -1:updater.check();break;
-    case 0:prefs.edit().putBoolean("red",!red()).apply();panel.theme();break;
-    case 1:show(new AlertDialog.Builder(this).setTitle("Выберите ярлык").setItems(names,(s,k)->pick(k)));break;
-    case 2:trackOptions();break;
-    case 3:system(Settings.ACTION_SETTINGS);break;
-    case 4:system(Settings.ACTION_HOME_SETTINGS);break;
-    case 5:pick(-2);break;
-    case 7:controlOptions();break;
-    case 8:btOptions();break;
-    case 6:show(new AlertDialog.Builder(this).setTitle("Версия 1.12").setMessage("Проведите влево, чтобы открыть все приложения. Свайп вправо вернёт на главный экран. Удерживайте значок и перетащите на нужное место. Для прокрутки подведите его к верхнему или нижнему краю списка.\n\nУдерживайте «Яркость», чтобы настроить смену дня и ночи.\n\nНажмите на волну для проверки данных трека, на скорость для настройки GPS.\n\nЧтобы добавить приложение на главный экран, зажмите его в списке, подержите у левого края и отпустите над нижней кнопкой. Для возврата прежней кнопки удерживайте новый ярлык. «Кнопки руля» открывает штатное приложение обучения.\n\nДля возврата выберите прежний главный экран в настройках Android."));break;
+  LinkedHashMap<String,Runnable> items=new LinkedHashMap<>();
+  items.put("Проверить обновления",updater::check);
+  items.put("Уведомления штатной темы",this::themeNotifications);
+  items.put(red()?"Тема  ·  Красная → Бирюзовая":"Тема  ·  Бирюзовая → Красная",()->{
+   prefs.edit().putBoolean("red",!red()).apply();panel.theme();
+  });
+  items.put("Назначить приложения",()->show(new AlertDialog.Builder(this).setTitle("Выберите ярлык").setItems(names,(s,k)->pick(k))));
+  items.put("Треки и исполнители",this::trackOptions);
+  items.put("Настройки Android",()->system(Settings.ACTION_SETTINGS));
+  items.put("Выбор главного экрана",()->system(Settings.ACTION_HOME_SETTINGS));
+  items.put("Открыть штатный рабочий стол",()->pick(-2));
+  items.put("О приложении",()->show(new AlertDialog.Builder(this).setTitle("Версия 1.13").setMessage("Проведите влево, чтобы открыть все приложения. Свайп вправо вернёт на главный экран. Удерживайте значок и перетащите на нужное место. Для прокрутки подведите его к верхнему или нижнему краю списка.\n\nУдерживайте «Яркость», чтобы настроить смену дня и ночи.\n\nНажмите на волну для проверки данных трека, на скорость для настройки GPS.\n\nЧтобы добавить приложение на главный экран, зажмите его в списке, подержите у левого края и отпустите над нижней кнопкой. Для возврата прежней кнопки удерживайте новый ярлык. «Кнопки руля» открывает штатное приложение обучения.\n\nДля возврата выберите прежний главный экран в настройках Android.")));
+  items.put("Кнопки плеера",this::controlOptions);
+  items.put("Отключение Bluetooth",this::btOptions);
+  String[] rows=items.keySet().toArray(new String[0]);
+  show(new AlertDialog.Builder(this).setTitle("Настройки").setItems(rows,(d,i)->items.get(rows[i]).run()));
+ }
+ void themeNotifications(){
+  ThemeTargets targets=new ThemeTargets(getPackageName());
+  for(int id:new int[]{-2,-1}){
+   for(Entry entry:entries(id)){
+    ApplicationInfo app=entry.info.activityInfo.applicationInfo;
+    if(app==null)continue;
+    boolean systemApp=(app.flags&(ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0;
+    String label=null;
+    try{label=app.loadLabel(getPackageManager()).toString();}catch(RuntimeException ignored){}
+    targets.add(entry.cn.getPackageName(),entry.title,label,id==-2,systemApp);
    }
-  }));
+   if(id==-2&&targets.direct()!=null)break;
+  }
+  String target=targets.direct();
+  if(target!=null){openThemeNotifications(target);return;}
+  if(targets.labels.isEmpty()){findThemeManually();return;}
+  String[] packages=targets.labels.keySet().toArray(new String[0]);
+  String[] rows=new String[packages.length];
+  for(int i=0;i<rows.length;i++)rows[i]=targets.labels.get(packages[i])+"\n"+packages[i];
+  show(new AlertDialog.Builder(this).setTitle("Выберите штатную тему")
+   .setItems(rows,(d,i)->openThemeNotifications(packages[i]))
+   .setNeutralButton("Все приложения",(d,i)->findThemeManually()));
+ }
+ void openThemeNotifications(String pkg){
+  if(Build.VERSION.SDK_INT>=26){
+   try{
+    startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,pkg));
+    return;
+   }catch(RuntimeException ignored){}
+  }
+  try{
+   startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.fromParts("package",pkg,null)));
+   toast("Откройте раздел «Уведомления»");
+  }catch(RuntimeException e){findThemeManually();}
+ }
+ void findThemeManually(){
+  system(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS);
+  toast("Выберите «Тема» → «Уведомления»");
  }
  boolean red(){return prefs.getBoolean("red",true);}
  void btOptions(){
