@@ -1,0 +1,32 @@
+package local.sever.rio;
+import java.io.*;
+import java.util.*;
+
+public class UpdateFeedTest {
+ static void check(boolean ok){if(!ok)throw new AssertionError();}
+ static UpdateFeed parse(String s)throws IOException{
+  return UpdateFeed.parse(new ByteArrayInputStream(s.getBytes("UTF-8")));
+ }
+ static void bad(String s)throws Exception{
+  try{parse(s);throw new AssertionError("Invalid metadata accepted");}catch(UpdateFeed.Invalid expected){}
+ }
+ public static void main(String[] args)throws Exception{
+  File directory=new File(args[0]);
+  UpdateFeed feed;
+  try(InputStream in=new FileInputStream(new File(directory,"stable.properties"))){feed=UpdateFeed.parse(in);}
+  File apk=new File(directory,feed.filename());
+  check(feed.matches(apk));
+  check(feed.newer(feed.code-1)&&!feed.newer(feed.code)&&!feed.newer(feed.code+1));
+  String raw="code="+feed.code+"\nsize="+feed.size+"\nsha256="+feed.hash+"\nversion="+feed.name;
+  bad("");bad(raw.replace(feed.name,"../test"));bad(raw.replace(feed.hash,"123"));
+  bad(raw.replace("size="+feed.size,"size=250000000"));bad(raw.replace("code="+feed.code,"code=-1"));
+  char[] tooMuch=new char[4100];bad(new String(tooMuch));
+  char first=feed.hash.charAt(0);
+  check(!parse(raw.replace(feed.hash,(first=='0'?"1":"0")+feed.hash.substring(1))).matches(apk));
+  try(InputStream in=new FileInputStream(apk)){
+   try{UpdateFeed.copy(in,new ByteArrayOutputStream(),feed.size-1,null);throw new AssertionError();}
+   catch(UpdateFeed.Invalid expected){}
+  }
+  System.out.println("OK: "+feed.filename()+" / "+feed.hash+" / newer, equal, older, malformed, oversized, mismatched digest");
+ }
+}
