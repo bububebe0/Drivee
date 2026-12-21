@@ -8,7 +8,7 @@ java -cp artBuild local.sever.rio.AppOrderTest
 java -cp artBuild local.sever.rio.TransitionsTest
 java -cp artBuild local.sever.rio.MotionTest
 java -cp artBuild local.sever.rio.SpeedTest
-javac -encoding UTF-8 -d artBuild SkySchedule.java SkyScheduleTest.java
+javac -encoding UTF-8 -d artBuild Wave.java Motion.java SkySchedule.java SkyScheduleTest.java
 java -cp artBuild local.sever.rio.SkyScheduleTest
 For artwork use Windows with Segoe UI. Run java -cp artBuild Art with the following argument sets in order: (no arguments), red, mint night, red night. Run java -cp artBuild Preview to render demos. Then compile AppsDemo.java and run AppsDemo from the build directory with a sibling ../../outputs folder for the grid demo.
 

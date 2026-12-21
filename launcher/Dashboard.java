@@ -150,7 +150,7 @@ public final class Dashboard extends Activity {
   items.put("Настройки Android",()->system(Settings.ACTION_SETTINGS));
   items.put("Выбор главного экрана",()->system(Settings.ACTION_HOME_SETTINGS));
   items.put("Открыть штатный рабочий стол",()->pick(-2));
-  items.put("О приложении",()->show(new AlertDialog.Builder(this).setTitle("Версия 1.15").setMessage("Проведите влево, чтобы открыть все приложения. Свайп вправо вернёт на главный экран. Удерживайте значок и перетащите на нужное место. Для прокрутки подведите его к верхнему или нижнему краю списка.\n\nУдерживайте «Яркость», чтобы настроить смену дня и ночи.\n\nНажмите на волну для проверки данных трека, на скорость для настройки GPS.\n\nЧтобы добавить приложение на главный экран, зажмите его в списке, подержите у левого края и отпустите над нижней кнопкой. Для возврата прежней кнопки удерживайте новый ярлык. «Кнопки руля» открывает штатное приложение обучения.\n\nДля возврата выберите прежний главный экран в настройках Android.")));
+  items.put("О приложении",()->show(new AlertDialog.Builder(this).setTitle("Версия 1.16").setMessage("Проведите влево, чтобы открыть все приложения. Свайп вправо вернёт на главный экран. Удерживайте значок и перетащите на нужное место. Для прокрутки подведите его к верхнему или нижнему краю списка.\n\nУдерживайте «Яркость», чтобы настроить смену дня и ночи.\n\nНажмите на волну для проверки данных трека, на скорость для настройки GPS.\n\nЧтобы добавить приложение на главный экран, зажмите его в списке, подержите у левого края и отпустите над нижней кнопкой. Для возврата прежней кнопки удерживайте новый ярлык. «Кнопки руля» открывает штатное приложение обучения.\n\nДля возврата выберите прежний главный экран в настройках Android.")));
   items.put("Кнопки плеера",this::controlOptions);
   items.put("Отключение Bluetooth",this::btOptions);
   String[] rows=items.keySet().toArray(new String[0]);
@@ -251,39 +251,39 @@ public final class Dashboard extends Activity {
    }
   }).setPositiveButton("К режимам",(d,i)->landscape()));
  }
- void lampStep(Map<String,Integer> off,String result){
+ void lampStep(Map<String,Integer> off,Map<String,Integer> on,String result){
   AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("Проверка фар");
   if(result==null){
-   boolean first=off==null;
-   b.setMessage("На стоянке "+(first?"выключите фары":"включите ближний свет")+
+   boolean first=off==null,back=on!=null;
+   b.setMessage((first?"1 из 3. На стоянке выключите фары":back?"3 из 3. Верните дневной свет":"2 из 3. Включите ближний свет")+
     " и подождите пару секунд. Не меняйте яркость вручную.\n\n"+lighting.info())
-    .setPositiveButton(first?"Свет выключен":"Свет включён",(d,i)->lighting.capture(off));
+    .setPositiveButton(first?"День":back?"Снова день":"Ближний свет",(d,i)->lighting.capture(off,on));
    if(first)b.setNeutralButton("Сбросить",(d,i)->{lighting.clear();landscape();});
   }else if(result.isEmpty()){
-   b.setMessage("Доступные показатели не изменились. Если экран тускнеет, подсветкой может управлять сама магнитола. Попробуйте ещё раз или выберите смену по часам.")
-    .setPositiveButton("Повторить",(d,i)->lampStep(null,null))
+   b.setMessage("Не удалось подтвердить переключение в обе стороны. Если экран тускнеет, подсветкой может управлять сама магнитола. Попробуйте ещё раз или выберите смену по часам.")
+    .setPositiveButton("Повторить",(d,i)->lampStep(null,null,null))
     .setNeutralButton("По часам",(d,i)->{prefs.edit().putInt("sky",SkySchedule.CLOCK).apply();lighting.sync();timetable();});
-  }else b.setMessage("Изменение обнаружено и сохранено.\n"+result+"\n\nВыключите свет и проверьте, что вернулось солнце.");
+  }else b.setMessage("Оба переключения подтверждены.\n"+result+"\n\nСейчас показано солнце. Включите ближний свет для проверки луны.");
   show(b);
  }
  void landscape(){
-  String[] choices={"Авто · расписание и затемнение","Всегда день","Всегда ночь",
+  String[] choices={"Авто · фары, затемнение или часы","Всегда день","Всегда ночь",
    "Только по времени · день "+hhmm(lighting.morning())+" – "+hhmm(lighting.evening()),
-   lighting.key().isEmpty()?"По яркости Android":"По фарам · "+lighting.key(),"Запомнить яркость как ночную"};
+   lighting.key().isEmpty()?"По яркости Android":"По фарам · "+lighting.key(),"По ночному режиму Android","Запомнить яркость как ночную"};
   show(new AlertDialog.Builder(this).setTitle(lighting.info())
-   .setPositiveButton("Проверить фары",(d,i)->lampStep(null,null))
+   .setPositiveButton("Проверить фары",(d,i)->lampStep(null,null,null))
    .setNeutralButton("Расписание",(d,i)->timetable())
    .setSingleChoiceItems(choices,prefs.getInt("sky",0),(d,i)->{
     SharedPreferences.Editor e=prefs.edit();
-    if(i==5){
+    if(i==6){
      int current=lighting.level();
      if(current<0){toast("Яркость недоступна");return;}
      lighting.clear();
      e.putInt("cutoff",current).putInt("sky",SkySchedule.BRIGHTNESS).putInt("light",0);
     }else{
      e.putInt("sky",i);
-     if(i==SkySchedule.AUTO){lighting.schedule.reset();e.remove("cutoff").remove("autoCut");}
-     if(i==SkySchedule.BRIGHTNESS)e.putInt("light",0);
+     if(i==SkySchedule.AUTO){lighting.physical.reset();lighting.schedule.reset();e.remove("cutoff").remove("autoCut");}
+     if(i==SkySchedule.BRIGHTNESS||i==SkySchedule.SYSTEM)e.putInt("light",0);
     }
     e.apply();light();lighting.sync();d.dismiss();
    }));

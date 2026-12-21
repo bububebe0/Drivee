@@ -13,7 +13,8 @@ final class Lighting extends ContentObserver {
  final Dashboard host;
  final SharedPreferences prefs;
  final SkySchedule schedule=new SkySchedule();
- boolean registered,ready,lastNight,lastSystem;
+ boolean registered,ready,lastNight;
+ int lastSystem=-1;
  int previous=-1;
  final Handler ui=new Handler(Looper.getMainLooper());
  final ExecutorService io=Executors.newSingleThreadExecutor();
@@ -22,7 +23,8 @@ final class Lighting extends ContentObserver {
  File hardware;
  int actual=-1;
  final SkySchedule physical=new SkySchedule();
- static final String[] KEYS={"ill","illumination","car_ill","ill_status","headlight","head_light","lamp_status","light_status","day_night","backlight","screen_brightness_float"};
+ static final String[] KEYS={"ill","illumination","car_ill","ill_status","ill_state","headlight","headlights","head_light","lamp_status","light_status",
+  "day_night","day_night_mode","daynight_mode","night_mode","nightmode","car_night_mode","backlight","screen_brightness_float"};
  private int readHardware(){
   if(hardware==null)return -1;
   try(BufferedReader in=new BufferedReader(new FileReader(hardware))){
@@ -45,17 +47,23 @@ final class Lighting extends ContentObserver {
  int sample(String k,int screen,int hw){
   if(k.equals("Android"))return screen;
   if(k.equals("Подсветка"))return hw;
-  if(k.equals("Режим Android"))return nightUi()?1:0;
+  if(k.equals("Режим Android"))return nightUi();
   try{
+   if(k.equals("Ночной режим системы"))return Settings.Secure.getInt(host.getContentResolver(),"ui_night_mode",-1);
    for(String name:KEYS)if(k.equals("S/"+name)||k.equals("G/"+name)){
     String v=k.startsWith("S/")?Settings.System.getString(host.getContentResolver(),name):Settings.Global.getString(host.getContentResolver(),name);
     if(v==null)return -1;
+    if("true".equalsIgnoreCase(v)||"on".equalsIgnoreCase(v))return 1;
+    if("false".equalsIgnoreCase(v)||"off".equalsIgnoreCase(v))return 0;
     return name.endsWith("_float")?Math.round(Float.parseFloat(v)*1000):Integer.parseInt(v);
    }
   }catch(RuntimeException ignored){}
   return -1;
  }
- boolean nightUi(){return (host.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;}
+ int nightUi(){
+  int mode=host.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK;
+  return mode==Configuration.UI_MODE_NIGHT_YES?1:mode==Configuration.UI_MODE_NIGHT_NO?0:-1;
+ }
  final Runnable poll=new Runnable(){
   public void run(){
    if(!active)return;
@@ -76,35 +84,37 @@ final class Lighting extends ContentObserver {
  };
  void destroy(){stop();io.shutdownNow();}
  void clear(){
-  prefs.edit().remove("lampKey").remove("lampOn").remove("lampOff").apply();
+  prefs.edit().remove("lampKey").remove("lampOn").remove("lampOff").remove("cutoff").remove("autoCut").apply();
   calibrated=-1;physical.reset();schedule.reset();sync();
  }
  String info(){
-  return "Android "+(level()<0?"—":level())+"   ·   Подсветка "+(actual<0?"—":actual)
+  int uiMode=nightUi();
+  return "Android "+(uiMode<0?"—":uiMode==1?"ночь":"день")+"  ·  Яркость "+(level()<0?"—":level())+"  ·  Подсветка "+(actual<0?"—":actual)
     +(key().isEmpty()?"":"\n"+key()+"   ·   "+(calibrated<0?"нет данных":calibrated==1?"фары включены":"фары выключены"));
  }
- void capture(Map<String,Integer> off){
+ void capture(Map<String,Integer> off,Map<String,Integer> on){
   int ticket=generation;
   io.execute(()->{
    Map<String,Integer> values=new LinkedHashMap<>();
    int n=level(),hw=readHardware();
+   values.put("Режим Android",nightUi());
+   values.put("Ночной режим системы",sample("Ночной режим системы",n,hw));
    for(String name:KEYS)for(String prefix:new String[]{"S/","G/"}){
     String k=prefix+name;int v=sample(k,n,hw);if(v>=0)values.put(k,v);
    }
-   values.put("Режим Android",nightUi()?1:0);
    values.put("Android",n);values.put("Подсветка",hw);
    ui.post(()->{
     if(!active||generation!=ticket)return;
-    if(off==null){host.lampStep(values,null);return;}
+    if(off==null){host.lampStep(values,null,null);return;}
+    if(on==null){host.lampStep(off,values,null);return;}
     for(String k:values.keySet()){
-     Integer before=off.get(k);int after=values.get(k);
-     if(before==null||before<0||after<0||before==after)continue;
-     if((k.equals("Подсветка")||k.equals("Android")||k.endsWith("brightness_float"))&&after>=before)continue;
+     Integer before=off.get(k),after=on.get(k);
+     if(before==null||after==null||!SkySchedule.Sensor.roundTrip(before,after,values.get(k)))continue;
      prefs.edit().putString("lampKey",k).putInt("lampOff",before).putInt("lampOn",after)
-       .putInt("sky",SkySchedule.BRIGHTNESS).remove("cutoff").remove("autoCut").apply();
-     calibrated=1;sync();host.lampStep(null,k+"   "+before+" → "+after);return;
+       .putInt("sky",SkySchedule.BRIGHTNESS).putInt("light",0).remove("cutoff").remove("autoCut").apply();
+     calibrated=0;host.light();sync();host.lampStep(null,null,k+"   "+before+" → "+after+" → "+values.get(k));return;
     }
-    host.lampStep(null,"");
+    host.lampStep(null,null,"");
    });
   });
  }
@@ -132,31 +142,15 @@ final class Lighting extends ContentObserver {
  int morning(){return prefs.getInt("morning",SkySchedule.MORNING);}
  int evening(){return prefs.getInt("evening",SkySchedule.EVENING);}
  void sync(){
-  int n=level(),mode=prefs.getInt("sky",0),light=prefs.getInt("light",0);
-  boolean system=nightUi();
-  boolean hasCutoff=prefs.contains("cutoff");
-  int threshold=prefs.getInt("cutoff",115);
-  boolean dark=Motion.dark(n,threshold,lastNight,system);
-  physical.observe(actual,false,-1);
-  schedule.observe(n,system,hasCutoff?threshold:-1);
-  if(!hasCutoff&&mode==SkySchedule.BRIGHTNESS&&key().isEmpty()){
-   if(ready&&previous>=0&&n>=0&&Math.abs(n-previous)>=10){
-    dark=n<previous;
-    prefs.edit().putInt("autoCut",(n+previous)/2).apply();
-   }else if(prefs.contains("autoCut"))dark=Motion.dark(n,prefs.getInt("autoCut",115),lastNight,system);
-   else if(system)dark=true;
-   if(ready&&lastSystem!=system)dark=system;
-   if(ready&&n==previous&&lastSystem==system&&lastMode==mode&&lastLight==light)dark=lastNight;
-  }
-  if(light!=0)dark=light==3;
-  dark=schedule.dark(mode,SkySchedule.minute(java.util.Calendar.getInstance()),morning(),evening(),dark);
-  if(mode==SkySchedule.AUTO)dark|=physical.dimmed();
-  if(mode==SkySchedule.BRIGHTNESS&&!key().isEmpty()&&calibrated<0)
-   dark=SkySchedule.isNight(SkySchedule.minute(Calendar.getInstance()),morning(),evening());
-  if((mode==SkySchedule.AUTO||mode==SkySchedule.BRIGHTNESS)&&calibrated>=0)dark=calibrated==1;
+  int n=level(),mode=prefs.getInt("sky",0),system=nightUi();
+  int threshold=prefs.getInt("cutoff",-1);
+  physical.observe(actual,-1,-1);
+  schedule.observe(n,system,threshold);
+  boolean low=Motion.dark(n,threshold<0?115:threshold,lastNight,system==1);
+  boolean dark=schedule.dark(mode,SkySchedule.minute(Calendar.getInstance()),morning(),evening(),
+     low,calibrated,physical.signal());
   host.panel.sky.set(dark?1:0,SystemClock.uptimeMillis(),ready?SkyPhase.DURATION:0);
   host.panel.invalidate();
-  lastMode=mode;lastLight=light;previous=n;lastNight=dark;lastSystem=system;ready=true;
+  previous=n;lastNight=dark;lastSystem=system;ready=true;
  }
- int lastMode,lastLight;
 }

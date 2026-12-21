@@ -39,6 +39,30 @@ public class UpdateFeedTest {
   try(InputStream in=new FileInputStream(new File(directory,"stable.properties"))){feed=UpdateFeed.parse(in);}
   File apk=new File(directory,feed.filename());
   redirects(feed);
+  check(feed.backupUrl().equals("https://raw.githubusercontent.com/bububebe0/Drivee/v"+feed.name+"/updates/"+feed.filename()));
+  int[] calls={0};
+  String fallback=UpdateFeed.withBackup("primary","secondary",url->{
+   calls[0]++;
+   if(url.equals("primary"))throw new IOException();
+   return url;
+  });
+  check(fallback.equals("secondary")&&calls[0]==2);
+  check(UpdateFeed.withBackup("primary","secondary",url->url).equals("primary"));
+  File temp=File.createTempFile("drivee-test-",".apk");
+  try{
+   UpdateFeed.withBackup("primary","secondary",url->{
+    try(InputStream in=url.equals("primary")?new ByteArrayInputStream(new byte[8]):new FileInputStream(apk)){
+     feed.save(in,temp,null);
+    }
+    return true;
+   });
+   check(feed.matches(temp));
+   try{feed.save(new ByteArrayInputStream(new byte[feed.size]),temp,null);throw new AssertionError();}
+   catch(UpdateFeed.Invalid expected){check(expected.getMessage().contains("SHA-256"));}
+  }finally{temp.delete();}
+  Thread.currentThread().interrupt();
+  try{UpdateFeed.withBackup("primary","secondary",url->{if(!url.equals("primary"))throw new AssertionError();throw new InterruptedIOException();});throw new AssertionError();}
+  catch(InterruptedIOException expected){Thread.interrupted();}
   check(feed.matches(apk));
   check(feed.newer(feed.code-1)&&!feed.newer(feed.code)&&!feed.newer(feed.code+1));
   String raw="code="+feed.code+"\nsize="+feed.size+"\nsha256="+feed.hash+"\nversion="+feed.name;

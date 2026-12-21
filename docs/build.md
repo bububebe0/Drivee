@@ -28,4 +28,6 @@ java -cp checks local.sever.rio.UpdateFeedTest ../updates
 
 Версии 1.12 и 1.13 читают `updates` из ветки `main`, поэтому сохраняйте там APK и описание версии. Начиная с 1.14 клиент читает [stable.properties последнего релиза](https://github.com/bububebe0/Drivee/releases/latest/download/stable.properties), затем скачивает APK по ссылке `releases/download/v<версия>/Drivee-<версия>.apk`. Так файл соответствует показанной версии, даже если между проверкой и скачиванием вышло обновление.
 
+В 1.16 резервное описание версии берётся из `main/updates`, а резервный APK из `v<версия>/updates` на raw.githubusercontent.com. Для форка измените также RAW в UpdateFeed.java.
+
 Проверьте доступность обоих файлов без авторизации и сверьте хеш APK. Затем на предыдущей версии откройте «Проверить обновления». Для форка замените RELEASES в UpdateFeed.java, адреса в тестах и документации, имя репозитория в workflow и отпечаток сертификата в скрипте публикации и workflow.

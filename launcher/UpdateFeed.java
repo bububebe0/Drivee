@@ -12,12 +12,17 @@ public final class UpdateFeed {
  static final String RELEASES="/bububebe0/Drivee/releases/";
  static final String BASE="https://github.com"+RELEASES;
  static final String MANIFEST=BASE+"latest/download/stable.properties";
+ static final String RAW="https://raw.githubusercontent.com/bububebe0/Drivee/";
+ static final String BACKUP=RAW+"main/updates/stable.properties";
  static final String VERSION="[0-9]{1,5}([.][0-9]{1,5}){1,2}";
  static final int MAX_REDIRECTS=4;
  static final int LIMIT=24*1024*1024;
  final int code,size;
  final String name,hash;
- static final class Invalid extends IOException {}
+ static final class Invalid extends IOException {
+  Invalid(){this("Не удалось прочитать описание версии на GitHub.");}
+  Invalid(String reason){super(reason);}
+ }
  interface Progress {void bytes(int n) throws IOException;}
  UpdateFeed(Properties p) throws Invalid {
   try{
@@ -38,19 +43,20 @@ public final class UpdateFeed {
  }
  String filename(){return "Drivee-"+name+".apk";}
  String apkUrl(){return BASE+"download/v"+name+"/"+filename();}
+ String backupUrl(){return RAW+"v"+name+"/updates/"+filename();}
  boolean newer(long installed){return code>installed;}
  static URL redirect(URL from,String location)throws Invalid{
-  if(location==null||location.isEmpty())throw new Invalid();
+  if(location==null||location.isEmpty())throw new Invalid("GitHub перенаправил запрос на неожиданный адрес.");
   try{
    URI next=from.toURI().resolve(new URI(location));
-   if(!"https".equalsIgnoreCase(next.getScheme())||next.getRawFragment()!=null)throw new Invalid();
+   if(!"https".equalsIgnoreCase(next.getScheme())||next.getRawFragment()!=null)throw new Invalid("GitHub перенаправил запрос на неожиданный адрес.");
    String host=next.getRawAuthority();
    // /latest/download resolves to a versioned manifest before the signed asset URL.
    boolean manifest=MANIFEST.equals(from.toExternalForm())&&"github.com".equalsIgnoreCase(host)
      &&next.getRawPath().matches(RELEASES+"download/v"+VERSION+"/stable[.]properties");
-   if(!manifest&&!"release-assets.githubusercontent.com".equalsIgnoreCase(host))throw new Invalid();
+   if(!manifest&&!"release-assets.githubusercontent.com".equalsIgnoreCase(host))throw new Invalid("GitHub перенаправил запрос на неожиданный адрес.");
    return next.toURL();
-  }catch(URISyntaxException|MalformedURLException|IllegalArgumentException ex){throw new Invalid();}
+  }catch(URISyntaxException|MalformedURLException|IllegalArgumentException ex){throw new Invalid("GitHub перенаправил запрос на неожиданный адрес.");}
  }
  private static HttpsURLConnection connect(String address)throws IOException{
   URL url=new URL(address);
@@ -68,22 +74,47 @@ public final class UpdateFeed {
     if(status==200){keep=true;return c;}
     if(status==404)throw new FileNotFoundException();
     if(status!=301&&status!=302&&status!=303&&status!=307&&status!=308)throw new IOException("HTTP "+status);
+    if("raw.githubusercontent.com".equalsIgnoreCase(url.getHost()))throw new Invalid("Неожиданный переход с резервного адреса.");
     url=redirect(url,c.getHeaderField("Location"));
    }finally{if(!keep)c.disconnect();}
   }
-  throw new Invalid();
+  throw new Invalid("GitHub перенаправил запрос на неожиданный адрес.");
+ }
+ interface Source<T>{T read(String address)throws IOException;}
+ static <T> T withBackup(String primary,String backup,Source<T> source)throws IOException{
+  try{return source.read(primary);}
+  catch(IOException first){
+   if(Thread.currentThread().isInterrupted())throw first;
+   try{return source.read(backup);}
+   catch(IOException second){
+    if(first instanceof Invalid&&!(second instanceof Invalid))throw first;
+    throw second;
+   }
+  }
  }
  static UpdateFeed latest()throws IOException{
-  HttpsURLConnection c=connect(MANIFEST);
-  try(InputStream in=c.getInputStream()){return parse(in);}
-  finally{c.disconnect();}
+  return withBackup(MANIFEST,BACKUP,address->{
+   HttpsURLConnection c=connect(address);
+   try(InputStream in=c.getInputStream()){return parse(in);}
+   finally{c.disconnect();}
+  });
  }
  void download(File file,Progress progress)throws IOException{
-  HttpsURLConnection c=connect(apkUrl());
-  try(InputStream in=c.getInputStream();OutputStream out=new BufferedOutputStream(new FileOutputStream(file))){
-   String digest=copy(in,out,size,progress);
-   if(!hash.equals(digest)||file.length()!=size)throw new Invalid();
-  }finally{c.disconnect();}
+  withBackup(apkUrl(),backupUrl(),address->{
+   if(progress!=null&&!address.equals(apkUrl()))progress.bytes(0);
+   HttpsURLConnection c=connect(address);
+   try(InputStream in=c.getInputStream()){save(in,file,progress);}
+   finally{c.disconnect();}
+   return true;
+  });
+ }
+ void save(InputStream in,File file,Progress progress)throws IOException{
+  String digest;
+  try(OutputStream out=new BufferedOutputStream(new FileOutputStream(file))){
+   digest=copy(in,out,size,progress);
+  }
+  if(file.length()!=size)throw new Invalid("APK скачан не полностью. Проверьте соединение и повторите загрузку.");
+  if(!hash.equals(digest))throw new Invalid("Контрольная сумма APK не совпала с SHA-256 выпуска. Установка отменена.");
  }
  static String copy(InputStream in,OutputStream out,int limit,Progress progress)throws IOException{
   MessageDigest md;
@@ -92,7 +123,7 @@ public final class UpdateFeed {
   long start=System.nanoTime();
   for(int n;(n=in.read(buf))!=-1;){
    if(Thread.currentThread().isInterrupted()||System.nanoTime()-start>120000000000L)throw new InterruptedIOException();
-   if(n>limit-total)throw new Invalid();
+   if(n>limit-total)throw new Invalid("Полученный файл больше ожидаемого. Загрузка отменена.");
    md.update(buf,0,n);out.write(buf,0,n);total+=n;
    if(progress!=null)progress.bytes(total);
   }

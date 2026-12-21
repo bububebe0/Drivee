@@ -28,13 +28,37 @@ final class Updater {
   return host.getPackageManager().getPackageInfo(host.getPackageName(),flags());
  }
  private void verify(UpdateFeed feed,File file)throws Exception{
+  PackageManager pm=host.getPackageManager();
   PackageInfo local=installed();
-  PackageInfo next=host.getPackageManager().getPackageArchiveInfo(file.getPath(),flags());
-  if(next==null||!local.packageName.equals(next.packageName)||!feed.newer(code(local))
-     ||code(next)!=feed.code||!feed.name.equals(next.versionName))throw new UpdateFeed.Invalid();
-  Signature[] s=signers(local);
-  if(s==null||s.length!=1||!Arrays.equals(s,signers(next)))throw new UpdateFeed.Invalid();
-  if(Build.VERSION.SDK_INT>=24&&next.applicationInfo.minSdkVersion>Build.VERSION.SDK_INT)throw new UpdateFeed.Invalid();
+  PackageInfo next=pm.getPackageArchiveInfo(file.getAbsolutePath(),flags());
+  // Some vendor builds omit SigningInfo for an archive. Still require an exact
+  // match to the installed, single signing certificate before offering install.
+  if(Build.VERSION.SDK_INT>=28&&(next==null||signers(next)==null||signers(local)==null)){
+   PackageInfo old=pm.getPackageInfo(host.getPackageName(),PackageManager.GET_SIGNATURES);
+   PackageInfo archive=pm.getPackageArchiveInfo(file.getAbsolutePath(),PackageManager.GET_SIGNATURES);
+   if(next==null)next=archive;
+   if(next==null)throw unreadable();
+   verifySigners(signers(local)==null?old.signatures:signers(local),
+                 signers(next)==null?(archive==null?null:archive.signatures):signers(next));
+  }else{
+   if(next==null)throw unreadable();
+   verifySigners(signers(local),signers(next));
+  }
+  if(!local.packageName.equals(next.packageName))throw new UpdateFeed.Invalid("В файле другое приложение. Установка отменена.");
+  if(!feed.newer(code(local)))throw new UpdateFeed.Invalid("Эта или более новая версия уже установлена.");
+  if(code(next)!=feed.code||!feed.name.equals(next.versionName))
+   throw new UpdateFeed.Invalid("Версия внутри APK не совпадает с выпуском "+feed.name+".");
+  if(Build.VERSION.SDK_INT>=24&&next.applicationInfo!=null&&next.applicationInfo.minSdkVersion>Build.VERSION.SDK_INT)
+   throw new UpdateFeed.Invalid("Эта версия требует более нового Android.");
+ }
+ private UpdateFeed.Invalid unreadable(){
+  return new UpdateFeed.Invalid("Android не смог прочитать сведения об APK. Откройте официальный выпуск через браузер.");
+ }
+ private void verifySigners(Signature[] local,Signature[] next)throws UpdateFeed.Invalid{
+  if(local==null||next==null||local.length==0||next.length==0)
+   throw new UpdateFeed.Invalid("Android не вернул сертификат подписи. Установка отменена.");
+  if(local.length!=1||local[0]==null||!Arrays.equals(local,next))
+   throw new UpdateFeed.Invalid("Подпись APK отличается от установленного Drivee. Установка отменена.");
  }
  private boolean visible(int ticket,AlertDialog d){
   return generation==ticket&&!host.isDestroyed()&&!host.isFinishing()&&host.current==d&&d.isShowing();
@@ -51,11 +75,13 @@ final class Updater {
    try{
     Runnable result=work.run(n->{
      if(ticket!=generation)throw new InterruptedIOException();
-    host.runOnUiThread(()->{if(visible(ticket,progress))progress.setMessage("Загрузка из GitHub Releases…  "+n+" %");});
+    host.runOnUiThread(()->{if(visible(ticket,progress))progress.setMessage("Загрузка с GitHub…  "+n+" %");});
     });
     host.runOnUiThread(()->{if(visible(ticket,progress))result.run();});
    }catch(Exception e){
-    String error=e instanceof UpdateFeed.Invalid?"Не удалось проверить версию, целостность или подпись. Установка отменена.":
+    String error=e instanceof UpdateFeed.Invalid?e.getMessage():
+     e instanceof javax.net.ssl.SSLException?"Ошибка защищённого соединения. Проверьте дату и время магнитолы.":
+     e instanceof java.net.UnknownHostException||e instanceof java.net.SocketTimeoutException?"GitHub не отвечает. Проверьте интернет или попробуйте другую сеть.":
      e instanceof FileNotFoundException?"Файлы обновления пока недоступны на GitHub. Повторите позже.":
      "Не удалось получить обновление. Проверьте интернет, дату на магнитоле и свободное место.";
     host.runOnUiThread(()->{if(visible(ticket,progress))host.show(dialog(error).setPositiveButton("Повторить",(d,i)->check()));});
@@ -77,7 +103,7 @@ final class Updater {
   task("Проверяем файл…",report->{
    File apk=UpdateProvider.file(host);
    if(!feed.matches(apk)){
-    if(afterPermission)throw new UpdateFeed.Invalid();
+    if(afterPermission)throw new UpdateFeed.Invalid("Файл обновления изменился или удалён. Скачайте его заново.");
     File part=File.createTempFile("sever-", ".apk",host.getCacheDir());
     try{
      final int[] last={-1};
